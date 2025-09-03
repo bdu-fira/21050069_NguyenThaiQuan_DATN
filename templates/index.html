@@ -1,0 +1,349 @@
+<!DOCTYPE html>
+<html lang="vi">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Điểm danh khuôn mặt</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
+</head>
+
+<body>
+    <a href="{{ url_for('logout') }}" class="logout-btn" title="Đăng xuất">🚪</a>
+
+    <div class="container">
+        <div class="header">
+            <h1><span class="icon">📚</span> Hệ thống điểm danh sinh viên</h1>
+        </div>
+
+        <div class="main-grid">
+            <!-- Left Panel - Camera -->
+            <div class="left-panel">
+                <!-- Controls -->
+                <div class="controls-grid">
+                    <!-- Chọn lớp -->
+                    <div class="card">
+                        <h3><span class="icon">👥</span> Chọn lớp học</h3>
+                        <div class="control-group">
+                            <div class="input-group">
+                                <select id="classSelect"></select>
+                                <button onclick="selectClass()">Chọn</button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Upload lớp mới -->
+                    <div class="card">
+                        <h3><span class="icon">📤</span> Thêm lớp mới</h3>
+                        <div class="control-group">
+                            <div class="input-group">
+                                <div class="file-input-wrapper">
+                                    <input type="file" id="classFile" accept=".xlsx,.xls">
+                                    <label for="classFile" class="file-input-label">
+                                        📁 Chọn file Excel
+                                    </label>
+                                </div>
+                                <button onclick="uploadClass()" class="btn-secondary">Upload</button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Chọn ngày -->
+                    <div class="card">
+                        <h3><span class="icon">📅</span> Ngày điểm danh</h3>
+                        <div class="control-group">
+                            <div class="input-group">
+                                <input type="text" id="dateInput" placeholder="dd/mm/yyyy">
+                                <button onclick="setDate()">Xác nhận</button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Điểm danh thủ công -->
+                    <div class="card">
+                        <h3><span class="icon">✋</span> Điểm danh thủ công</h3>
+                        <div class="control-group">
+                            <div class="input-group">
+                                <input type="text" id="manualMSSV" placeholder="Nhập MSSV">
+                                <button onclick="manualAttendance()" class="btn-secondary">Điểm danh</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Camera Section -->
+                <div class="card camera-section">
+                    <h3><span class="icon">📹</span> Camera điểm danh</h3>
+                    <div class="camera-controls">
+                        <button onclick="startAttendance()" class="btn-secondary">▶ Bắt đầu</button>
+                        <button onclick="stopAttendance()" class="btn-danger">⏹ Dừng</button>
+                        <button onclick="resetAttendance()" class="btn-warning">🔄 Reset</button>
+                    </div>
+                    <img id="video" src="/video_feed" alt="Camera feed">
+                </div>
+            </div>
+
+            <!-- Right Panel - Attendance List -->
+            <div class="right-panel">
+                <div class="card attendance-list">
+                    <div class="attendance-header">
+                        <h3><span class="icon">✅</span> Sinh viên đã điểm danh</h3>
+                        <div style="display: flex; align-items: center; gap: 10px;">
+                            <span class="attendance-count" id="attendanceCount">0</span>
+                            <button class="clear-btn" onclick="clearAttendanceList()" title="Xóa danh sách">🗑️</button>
+                        </div>
+                    </div>
+                    <div class="attendance-grid" id="attendanceGrid">
+                        <div
+                            style="grid-column: 1/-1; text-align: center; color: #a0aec0; padding: 40px; font-style: italic;">
+                            Chưa có sinh viên nào điểm danh
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let attendedStudents = new Set();
+        let attendanceData = [];
+
+        async function loadClasses() {
+            try {
+                let res = await fetch("/api/classes");
+                let data = await res.json();
+                let sel = document.getElementById("classSelect");
+                sel.innerHTML = '<option value="">-- Chọn lớp --</option>';
+                data.classes.forEach(c => {
+                    let opt = document.createElement("option");
+                    opt.value = c;
+                    opt.text = c;
+                    if (c === data.current_class) opt.selected = true;
+                    sel.appendChild(opt);
+                });
+            } catch (error) {
+                console.error('Lỗi khi tải danh sách lớp:', error);
+            }
+        }
+
+        async function selectClass() {
+            let className = document.getElementById("classSelect").value;
+            if (!className) {
+                alert("Vui lòng chọn lớp học!");
+                return;
+            }
+
+            try {
+                let res = await fetch("/api/select_class", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ class_name: className })
+                });
+                let data = await res.json();
+                alert(data.status || data.error);
+                loadClasses();
+                // Clear attendance list when changing class
+                clearAttendanceList();
+            } catch (error) {
+                alert("Lỗi khi chọn lớp: " + error.message);
+            }
+        }
+
+        async function uploadClass() {
+            let fileInput = document.getElementById("classFile");
+            if (fileInput.files.length === 0) {
+                alert("Vui lòng chọn file Excel trước!");
+                return;
+            }
+
+            try {
+                let formData = new FormData();
+                formData.append("file", fileInput.files[0]);
+                let res = await fetch("/api/upload_class", { method: "POST", body: formData });
+                let data = await res.json();
+                alert(data.status || data.error);
+                loadClasses();
+                fileInput.value = '';
+            } catch (error) {
+                alert("Lỗi khi upload file: " + error.message);
+            }
+        }
+
+        async function setDate() {
+            let d = document.getElementById("dateInput").value;
+            if (!d) {
+                alert("Vui lòng nhập ngày!");
+                return;
+            }
+
+            try {
+                let res = await fetch("/api/set_date", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ date: d })
+                });
+                let data = await res.json();
+                alert(data.status || data.error);
+            } catch (error) {
+                alert("Lỗi khi đặt ngày: " + error.message);
+            }
+        }
+
+        async function startAttendance() {
+            try {
+                await fetch("/api/start", { method: "POST" });
+            } catch (error) {
+                console.error('Lỗi khi bắt đầu điểm danh:', error);
+            }
+        }
+
+        async function stopAttendance() {
+            try {
+                await fetch("/api/stop", { method: "POST" });
+            } catch (error) {
+                console.error('Lỗi khi dừng điểm danh:', error);
+            }
+        }
+
+        async function resetAttendance() {
+            try {
+                await fetch("/api/reset", { method: "POST" });
+                clearAttendanceList();
+            } catch (error) {
+                console.error('Lỗi khi reset điểm danh:', error);
+            }
+        }
+
+        async function manualAttendance() {
+            let mssv = document.getElementById("manualMSSV").value.trim();
+            if (!mssv) {
+                alert("Vui lòng nhập MSSV!");
+                return;
+            }
+
+            try {
+                let res = await fetch("/api/manual_attendance", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ mssv: mssv })
+                });
+                let data = await res.json();
+                alert(data.status || data.error);
+
+                if (data.status && !data.error) {
+                    addStudentToAttendanceList(mssv, true);
+                }
+
+                document.getElementById("manualMSSV").value = '';
+            } catch (error) {
+                alert("Lỗi khi điểm danh thủ công: " + error.message);
+            }
+        }
+
+        function addStudentToAttendanceList(mssv, isManual = false) {
+            if (attendedStudents.has(mssv)) {
+                return; // Student already in list
+            }
+
+            attendedStudents.add(mssv);
+            attendanceData.push({
+                mssv: mssv,
+                timestamp: new Date().toLocaleTimeString(),
+                isManual: isManual
+            });
+
+            updateAttendanceDisplay();
+        }
+
+        function updateAttendanceDisplay() {
+            const grid = document.getElementById('attendanceGrid');
+            const count = document.getElementById('attendanceCount');
+
+            // Update count
+            count.textContent = attendedStudents.size;
+
+            // Clear and rebuild grid
+            grid.innerHTML = '';
+
+            if (attendanceData.length === 0) {
+                grid.innerHTML = '<div style="grid-column: 1/-1; text-align: center; color: #a0aec0; padding: 40px; font-style: italic;">Chưa có sinh viên nào điểm danh</div>';
+                return;
+            }
+
+            // Sort by most recent first
+            attendanceData.sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp));
+
+            attendanceData.forEach((student, index) => {
+                const div = document.createElement('div');
+                div.className = 'student-item';
+                if (index === 0) {
+                    div.classList.add('new');
+                }
+                div.innerHTML = `
+                    <div>
+                        <div style="font-weight: bold;">${student.mssv}</div>
+                        <div style="font-size: 10px; opacity: 0.8;">${student.timestamp}</div>
+                        ${student.isManual ? '<div style="font-size: 9px; opacity: 0.7;">✋ Thủ công</div>' : ''}
+                    </div>
+                `;
+                grid.appendChild(div);
+            });
+        }
+
+        function clearAttendanceList() {
+            attendedStudents.clear();
+            attendanceData = [];
+            updateAttendanceDisplay();
+        }
+
+        async function checkForNewAttendance() {
+            try {
+                let res = await fetch("/api/status");
+                let data = await res.json();
+
+                // Lấy danh sách sinh viên đã điểm danh từ backend
+                if (data.attended && Array.isArray(data.attended)) {
+                    data.attended.forEach(mssv => {
+                        addStudentToAttendanceList(mssv, false);
+                    });
+                }
+
+                // Debug: xem backend trả về gì
+                console.log('Status response:', data);
+
+            } catch (error) {
+                console.error('Lỗi khi kiểm tra điểm danh mới:', error);
+            }
+        }
+
+
+        // Update file input label when file is selected
+        document.getElementById('classFile').addEventListener('change', function (e) {
+            let label = document.querySelector('.file-input-label');
+            if (e.target.files.length > 0) {
+                label.textContent = '📁 ' + e.target.files[0].name;
+                label.style.color = '#667eea';
+            } else {
+                label.textContent = '📁 Chọn file Excel';
+                label.style.color = '#4a5568';
+            }
+        });
+
+        // Initialize
+        loadClasses();
+        updateAttendanceDisplay();
+
+        // Check for new attendance every 2 seconds (shorter interval)
+        setInterval(checkForNewAttendance, 2000);
+
+        // Set current date as default
+        document.getElementById('dateInput').value = new Date().toLocaleDateString('vi-VN');
+
+        // Debug: Thêm function để test thêm sinh viên giả
+        window.testAddStudent = function (mssv) {
+            addStudentToAttendanceList(mssv || 'TEST' + Math.random().toString(36).substr(2, 5), false);
+        };
+    </script>
+</body>
+
+</html>
